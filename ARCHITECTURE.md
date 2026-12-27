@@ -141,7 +141,7 @@ Claude runs a manual tool-use loop (max 6 turns, low effort, server-side refusal
 | Decision | Why | Cost / what I'd revisit |
 |---|---|---|
 | Postgres job queue (outbox + SKIP LOCKED) instead of Kafka/BullMQ | Atomic enqueue with the state change; one less moving part; exactly the throughput needed (single-digit jobs/s) | At ~1k jobs/s move to a broker (keep the outbox, relay it) |
-| Event-driven worker (sleep until next `run_at`, in-process poke) | Zero idle DB queries → serverless Postgres can scale to zero; low latency when busy | Cross-instance enqueues are picked up by the enqueuing instance or within the idle poll (60 s) — fine since every instance runs workers |
+| Event-driven worker (sleep until next `run_at`, in-process poke) | Zero idle DB queries → serverless Postgres can scale to zero; low latency when busy | Each instance pokes its own worker on enqueue, so jobs are always picked up by the instance that created them (every instance runs workers); `QUEUE_IDLE_POLL_MS` adds a safety poll if needed. Orders that find no rider for ~2.5 min are *parked* (no self-retry) and re-kicked by the sweeper only while live traffic flows, so a stranded order cannot keep the database awake |
 | Sequential single offers (one rider at a time, 30 s) | Matches the brief, simple fairness, no wasted rider attention | Broadcast-to-N with first-accept-wins would cut assignment latency when many riders ignore offers |
 | Counters on `riders` + CHECK constraint | O(1) capacity check under lock, enforced by the DB | Counters can drift if someone edits data by hand — the audit endpoint detects drift |
 | Haversine × 1.3 ETA | No external routing dependency, deterministic, testable | Plug in OSRM/Google for road ETAs and learned prep times per restaurant |

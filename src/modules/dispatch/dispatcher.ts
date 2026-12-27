@@ -157,6 +157,12 @@ export async function dispatchOrder(ctx: AppContext, orderId: string): Promise<s
   if (n === 1 || n % 10 === 0) {
     await logEvent(ctx.pool, orderId, 'NO_RIDER_AVAILABLE', null, { radius_km: radiusKm, attempt: n, online_nearby: candidates.length, surge: surge.multiplier });
   }
+  if (n >= PARK_AFTER_ATTEMPTS) {
+    // ~2.5 min without a rider: stop self-retrying. The sweeper re-kicks parked orders every few seconds
+    // while the system has live traffic (riders pinging, orders flowing), and leaves Postgres idle otherwise.
+    if (n === PARK_AFTER_ATTEMPTS) await logEvent(ctx.pool, orderId, 'DISPATCH_PARKED', null, { attempts: n, radius_km: radiusKm });
+    return 'parked';
+  }
   await ctx.queue.enqueue(ctx.pool, 'dispatch', { orderId }, { dedupeKey: `dispatch:${orderId}`, delayMs: Math.min(1000 * 2 ** Math.min(n - 1, 3), 5000) });
   return 'retry';
 }
@@ -302,16 +308,25 @@ export async function sweep(ctx: AppContext) {
   // 2. overdue offers whose expiry job is late (e.g. after a crash)
   const overdue = await ctx.pool.query<{ id: string }>("SELECT id FROM offers WHERE status='PENDING' AND expires_at < now() - interval '2 seconds' LIMIT 200");
   for (const f of overdue.rows) await expireOffer(ctx, f.id, 'timeout');
-  // 3. READY orders with no rider, no live offer and no queued dispatch job
+  // 3. READY orders with no rider, no live offer and no queued dispatch job. Parked orders (retried out)
+  //    are included only while real API traffic is flowing, at most every PARKED_KICK_MS.
+  const now = Date.now();
+  const kickParked = now - lastWrite < 60_000 && now - lastParkedKick >= PARKED_KICK_MS;
+  if (kickParked) lastParkedKick = now;
   const lost = await ctx.pool.query<{ id: string }>(
     `SELECT o.id FROM orders o
       WHERE o.status='READY' AND o.rider_id IS NULL
+        AND (o.dispatch_attempts < $1 OR $2::boolean)
         AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')
         AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind='dispatch' AND j.payload->>'orderId' = o.id::text AND NOT j.dead)
-      LIMIT 200`);
+      LIMIT 200`, [PARK_AFTER_ATTEMPTS, kickParked]);
   for (const o of lost.rows) await ctx.queue.enqueue(ctx.pool, 'dispatch', { orderId: o.id }, { dedupeKey: `dispatch:${o.id}` });
 }
 
+/** After this many empty dispatch rounds (1s, 2s, 4s, then every 5s: ~2.5 min) an order stops self-retrying. */
+export const PARK_AFTER_ATTEMPTS = 30;
+const PARKED_KICK_MS = 10_000;
+let lastParkedKick = 0;
 let lastWrite = Date.now();
 /** Called on every mutating API request (see app.ts) so sweeps run while the system is in use. */
 export function markActivity() { lastWrite = Date.now(); }

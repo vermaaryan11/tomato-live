@@ -23,7 +23,10 @@ export class JobQueue {
   public processed = 0;
   public failed = 0;
 
-  constructor(private pool: pg.Pool, private concurrency = 8, private idlePollMs = Number(process.env.QUEUE_IDLE_POLL_MS ?? 60_000)) {}
+  // 0 = no idle poll: an empty queue sleeps until a local enqueue pokes it, so an idle deployment sends Postgres
+  // nothing at all (Neon suspends after 5 idle minutes; even a 60 s poll would keep it awake 24/7).
+  // Multi-instance deployments can set QUEUE_IDLE_POLL_MS as a safety net for jobs enqueued elsewhere.
+  constructor(private pool: pg.Pool, private concurrency = 8, private idlePollMs = Number(process.env.QUEUE_IDLE_POLL_MS ?? 0)) {}
   /** ms timestamp of the last job/enqueue: lets periodic sweeps skip DB work when the system is idle */
   public lastActivity = Date.now();
 
@@ -65,8 +68,8 @@ export class JobQueue {
   /**
    * Event-driven loop: claim due jobs; when none are due, sleep until the next scheduled run_at
    * (offer expiries, retry backoffs) or until poke() signals a fresh enqueue. When the queue is empty
-   * the worker issues no queries at all (lets serverless Postgres scale to zero); a slow safety poll
-   * covers jobs enqueued by other instances.
+   * the worker issues no queries at all (lets serverless Postgres scale to zero). Every instance pokes its own
+   * worker on enqueue; set QUEUE_IDLE_POLL_MS for a safety poll when several instances share the queue.
    */
   private async loop() {
     while (!this.stopped) {
@@ -79,7 +82,8 @@ export class JobQueue {
           if (claimed.length === 0 && this.running === 0) {
             const next = await this.pool.query<{ ms: number | null }>('SELECT (EXTRACT(EPOCH FROM (min(run_at) - now())) * 1000)::int AS ms FROM jobs WHERE NOT dead');
             const ms = next.rows[0]?.ms;
-            waitMs = ms == null ? this.idlePollMs : Math.max(20, Math.min(ms, this.idlePollMs));
+            const cap = this.idlePollMs > 0 ? this.idlePollMs : 2 ** 31 - 1; // setTimeout's max (~24.8 days)
+            waitMs = ms == null ? cap : Math.max(20, Math.min(ms, cap));
             if (Date.now() - this.pokedAt < 2000) waitMs = Math.min(waitMs, 50);
           }
         } catch (e: any) { console.error('[queue] claim failed', e.message); waitMs = 1000; }
