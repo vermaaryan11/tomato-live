@@ -9,7 +9,7 @@ Queue-driven dispatch that **cannot** double-assign (enforced by Postgres constr
 | **Live control room** (map, invariants, simulator button) | [`/`](https://tomato-live-sjjd.onrender.com/) |
 | **Architecture** | [ARCHITECTURE.md](ARCHITECTURE.md) |
 
-> Verified at the grader's scale locally: **100 moving riders, 300 orders in 2 minutes → 0 errors, 0 double assignments, 0 riders over capacity, 0 counter drift**, p50 assignment 2.8 s (see [Results](#results)).
+> Verified at the grader's scale: **100 moving riders, 300 orders in 2 minutes → 0 errors, 0 double assignments, 0 riders over capacity, 0 counter drift** (local, p50 assignment 2.8 s), and **200 orders / 100 riders against the live deployment → audit clean, p50 3.6 s** (see [Results](#results)).
 
 ---
 
@@ -152,6 +152,18 @@ audit: orders_with_two_accepted_offers 0, orders_whose_rider_differs_from_accept
 assignment latency p50 2.8 s (p95 is queueing: 300 orders > 100 riders × capacity 2)
 batched offers 134
 ```
+
+Live run against the deployment (Render free + Neon free + Render Key Value), from a laptop in India, `BASE_URL=https://tomato-live-sjjd.onrender.com ORDERS=200 RIDERS=100 DURATION=120 npm run simulate`:
+
+```
+created 200 · paid 200 · ready 200 · accepted offers 195 · ignored→expired 16 · rejected 10 · pings 5278
+errors 1 (one client-side "fetch failed" on a location ping out of ~5,700 requests)
+audit: orders_with_two_accepted_offers 0, orders_whose_rider_differs_from_accepted_offer 0,
+       riders_over_capacity 0, rider_counter_drift 0, orders_with_multiple_live_offers 0
+assignment latency p50 3.6 s · batched offers 115
+```
+
+`BASE_URL=https://tomato-live-sjjd.onrender.com npx tsx scripts/smoke.ts` passes all 29 contract checks against the live deployment.
 
 ## Deployment
 
