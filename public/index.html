@@ -31,6 +31,7 @@
   #login { display:flex; flex-direction:column; gap:8px; }
   .muted { color:var(--muted); font-size:12px; }
   .leaflet-container { background:#0b0d10; }
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
   #track { display:none; }
 </style>
 </head>
@@ -88,7 +89,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: true }).setView([12.9716, 77.5946], 13);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19 }).addTo(map);
+// OpenStreetMap's standard tiles need no API key (CARTO now requires one off localhost); a CSS filter makes them dark.
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 }).addTo(map);
 const riders = new Map(), orders = new Map(), load = new Map();
 let token = localStorage.getItem('tl_admin');
 const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (opts.token || token), ...(opts.headers || {}) } }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
