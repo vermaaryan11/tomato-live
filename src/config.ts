@@ -28,7 +28,7 @@ export const config = {
   webhookToleranceSec: num('WEBHOOK_TOLERANCE_SEC', 300),
   evalEnabled: bool('EVAL_ENABLED', false),
   anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? '',
-  anthropicModel: process.env.ANTHROPIC_MODEL ?? 'claude-haiku-4-5',
+  anthropicModel: process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5',
   // dispatch
   offerTtlSec: num('OFFER_TTL_SEC', 30),
   dispatchRadiiKm: (process.env.DISPATCH_RADII_KM ?? '3,5,8,12').split(',').map(Number),

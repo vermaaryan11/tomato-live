@@ -4,9 +4,9 @@ Queue-driven dispatch that **cannot** double-assign (enforced by Postgres constr
 
 | | |
 |---|---|
-| **Live API** | `https://tomato-live.onrender.com` (see [Deployment](#deployment)) |
-| **OpenAPI docs** | [`/docs`](https://tomato-live.onrender.com/docs) |
-| **Live control room** (map, invariants, simulator button) | [`/`](https://tomato-live.onrender.com/) |
+| **Live API** | https://tomato-live-sjjd.onrender.com (see [Deployment](#deployment)) |
+| **OpenAPI docs** | [`/docs`](https://tomato-live-sjjd.onrender.com/docs) |
+| **Live control room** (map, invariants, simulator button) | [`/`](https://tomato-live-sjjd.onrender.com/) |
 | **Architecture** | [ARCHITECTURE.md](ARCHITECTURE.md) |
 
 > Verified at the grader's scale locally: **100 moving riders, 300 orders in 2 minutes → 0 errors, 0 double assignments, 0 riders over capacity, 0 counter drift**, p50 assignment 2.8 s (see [Results](#results)).
@@ -101,7 +101,7 @@ Migrations run automatically at boot (advisory-locked, safe with several instanc
 npm test                                              # unit + dispatch race integration tests (uses tomato_test DB)
 npx tsx scripts/smoke.ts                              # end-to-end contract check against BASE_URL (default localhost:3000)
 ORDERS=300 RIDERS=100 DURATION=120 npm run simulate   # grader-scale simulation + invariant audit
-BASE_URL=https://tomato-live.onrender.com npx tsx scripts/smoke.ts   # same checks against the live deployment
+BASE_URL=https://tomato-live-sjjd.onrender.com npx tsx scripts/smoke.ts   # same checks against the live deployment
 ```
 
 ## Realtime tracking
@@ -155,7 +155,7 @@ batched offers 134
 
 ## Deployment
 
-Render (web service + free Redis via `render.yaml` Blueprint, region Singapore) + Neon Postgres (free, does not expire). Env vars: see `.env.example`. A GitHub Actions workflow (`keepalive.yml`, repo variable `LIVE_URL`) pings `/health` every 10 minutes so the free instance doesn't sleep; the job queue is event-driven (sleeps until the next scheduled job), so an idle deployment issues no Postgres queries and Neon can scale to zero.
+Render (web service + free Redis via `render.yaml` Blueprint, region Singapore) + Neon Postgres (free, does not expire). Env vars: see `.env.example`. The server pings its own public URL (`RENDER_EXTERNAL_URL`) `/health` every 10 minutes, and a GitHub Actions workflow (`keepalive.yml`, repo variable `LIVE_URL`) does the same as a backup, so the free instance never sleeps; `/health` touches neither Postgres nor Redis, and the job queue is event-driven (sleeps until the next scheduled job), so an idle deployment issues no Postgres queries and Neon can scale to zero.
 
 ## Project layout
 

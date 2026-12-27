@@ -24,10 +24,18 @@ async function main() {
   const app = await buildApp(ctx);
   const stopSweeper = config.runWorkers ? startWorkers(ctx) : () => {};
   await app.listen({ port: config.port, host: config.host });
+  // Free hosts (Render) sleep after 15 min without inbound traffic. Pinging our own public URL
+  // goes through the edge proxy, so it counts as traffic and the live link never cold-starts.
+  // /health touches neither Postgres nor Redis, so Neon can still scale to zero.
+  const publicUrl = process.env.KEEPALIVE_URL ?? process.env.RENDER_EXTERNAL_URL;
+  const keepalive = publicUrl
+    ? setInterval(() => { fetch(`${publicUrl}/health`, { signal: AbortSignal.timeout(30_000) }).catch(() => {}); }, 10 * 60_000)
+    : undefined;
   app.log.info(`Tomato Live up on :${config.port} — docs at /docs — location store: ${ctx.redis ? 'redis' : 'memory'} — eval hooks: ${config.evalEnabled}`);
   const shutdown = async (sig: string) => {
     app.log.info(`${sig} received, draining`);
     stopSweeper();
+    if (keepalive) clearInterval(keepalive);
     await app.close().catch(() => {});
     await closeContext(ctx);
     process.exit(0);
