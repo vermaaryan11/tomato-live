@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tomato Live — dispatch control room</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#e7e9ee; --muted:#8b93a3; --red:#e23744; --green:#2fbf71; --amber:#f5a524; --blue:#4c8dff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; } header h1 span { color:var(--red); }
+  header nav { margin-left:auto; display:flex; gap:12px; } header a { color:var(--muted); text-decoration:none; } header a:hover { color:var(--text); }
+  main { display:grid; grid-template-columns: 1fr 360px; height: calc(100vh - 49px); }
+  #map { height:100%; }
+  aside { border-left:1px solid var(--line); overflow:auto; padding:14px; display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .grid { display:grid; grid-template-columns: repeat(3,1fr); gap:8px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric: tabular-nums; } .stat small { color:var(--muted); font-size:11px; }
+  .row { display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed var(--line); font-variant-numeric: tabular-nums; } .row:last-child { border:0; }
+  button, input { font:inherit; } button { background:var(--red); color:#fff; border:0; border-radius:8px; padding:8px 12px; cursor:pointer; } button.secondary { background:#2a2f3a; }
+  button:disabled { opacity:.5; cursor:default; }
+  input { background:#0f1115; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:8px; width:100%; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; }
+  .ok { background:rgba(47,191,113,.15); color:var(--green); } .bad { background:rgba(226,55,68,.15); color:var(--red); }
+  #feed { font:12px ui-monospace,Consolas,monospace; max-height:220px; overflow:auto; color:var(--muted); }
+  #feed div { padding:2px 0; border-bottom:1px solid #1d2028; } #feed b { color:var(--text); font-weight:500; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; color:var(--muted); font-size:12px; } .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+  #login { display:flex; flex-direction:column; gap:8px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .leaflet-container { background:#0b0d10; }
+  #track { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>●</span> Tomato Live <small class="muted">dispatch control room</small></h1>
+  <nav><a href="/docs" target="_blank">API docs</a><a href="https://github.com" id="repo" target="_blank">GitHub</a></nav>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <div class="card" id="loginCard">
+      <h2>Ops login</h2>
+      <div id="login">
+        <input id="email" value="admin@tomato.dev" />
+        <input id="password" type="password" value="admin123" />
+        <button id="loginBtn">Open control room</button>
+        <div class="muted">Demo admin credentials are prefilled (also in the README).</div>
+      </div>
+    </div>
+    <div class="card" id="track">
+      <h2>Tracking order</h2>
+      <div id="trackInfo" class="muted">connecting…</div>
+      <div style="margin-top:10px; display:flex; gap:6px"><input id="q" value="Where is my order?" /><button id="ask">Ask</button></div>
+      <div id="answer" class="muted" style="margin-top:8px"></div>
+    </div>
+    <div class="card ops" style="display:none">
+      <h2>Live</h2>
+      <div class="grid">
+        <div class="stat"><b id="sRiders">–</b><small>riders online</small></div>
+        <div class="stat"><b id="sActive">–</b><small>active orders</small></div>
+        <div class="stat"><b id="sDelivered">–</b><small>delivered</small></div>
+        <div class="stat"><b id="sP50">–</b><small>assign p50 (s)</small></div>
+        <div class="stat"><b id="sP95">–</b><small>assign p95 (s)</small></div>
+        <div class="stat"><b id="sBatched">–</b><small>batched offers</small></div>
+      </div>
+    </div>
+    <div class="card ops" style="display:none">
+      <h2>Dispatch invariants <span id="auditBadge" class="badge">…</span></h2>
+      <div id="audit"></div>
+    </div>
+    <div class="card ops" style="display:none">
+      <h2>Simulator</h2>
+      <div style="display:flex; gap:8px"><button id="simBtn">Run demo (40 riders · 60 orders)</button><button id="simStop" class="secondary">Stop</button></div>
+      <div id="simLog" class="muted" style="margin-top:8px; white-space:pre-wrap; max-height:120px; overflow:auto"></div>
+    </div>
+    <div class="card ops" style="display:none">
+      <h2>Event feed</h2>
+      <div class="legend"><span><i class="dot" style="background:var(--green)"></i>free rider</span><span><i class="dot" style="background:var(--amber)"></i>carrying 1</span><span><i class="dot" style="background:var(--red)"></i>full</span><span><i class="dot" style="background:var(--blue)"></i>order</span></div>
+      <div id="feed" style="margin-top:8px"></div>
+    </div>
+  </aside>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const map = L.map('map', { zoomControl: true }).setView([12.9716, 77.5946], 13);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19 }).addTo(map);
+const riders = new Map(), orders = new Map(), load = new Map();
+let token = localStorage.getItem('tl_admin');
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (opts.token || token), ...(opts.headers || {}) } }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+const color = (id) => { const l = load.get(id) || 0; return l >= 2 ? '#e23744' : l === 1 ? '#f5a524' : '#2fbf71'; };
+function riderMarker(id, lat, lng) {
+  let m = riders.get(id);
+  if (!m) { m = L.circleMarker([lat, lng], { radius: 5, weight: 1, color: '#000', fillOpacity: .9, fillColor: color(id) }).addTo(map).bindTooltip('rider ' + id.slice(0, 8)); riders.set(id, m); }
+  else m.setLatLng([lat, lng]).setStyle({ fillColor: color(id) });
+}
+function orderMarker(o) {
+  if (!o.pickup) return;
+  let m = orders.get(o.order_id || o.id);
+  const id = o.order_id || o.id, st = o.status;
+  if (st === 'DELIVERED' || st === 'CANCELLED') { if (m) { map.removeLayer(m.group); orders.delete(id); } return; }
+  if (!m) {
+    const group = L.layerGroup().addTo(map);
+    const p = L.circleMarker([o.pickup.lat, o.pickup.lng], { radius: 4, color: '#4c8dff', weight: 2, fillOpacity: 0 }).addTo(group);
+    const d = L.circleMarker([o.dropoff.lat, o.dropoff.lng], { radius: 3, color: '#4c8dff', weight: 1, fillColor: '#4c8dff', fillOpacity: .6 }).addTo(group);
+    const line = L.polyline([[o.pickup.lat, o.pickup.lng], [o.dropoff.lat, o.dropoff.lng]], { color: '#4c8dff', weight: 1, opacity: .35, dashArray: '3 4' }).addTo(group);
+    m = { group, p, d, line }; orders.set(id, m);
+  }
+  m.p.bindTooltip('order ' + id.slice(0, 8) + ' · ' + st);
+}
+function feed(html) { const div = document.createElement('div'); div.innerHTML = new Date().toLocaleTimeString() + ' ' + html; $('feed').prepend(div); while ($('feed').children.length > 120) $('feed').lastChild.remove(); }
+
+async function refresh() {
+  const [m, a, rs] = await Promise.all([api('/api/admin/metrics'), api('/api/admin/audit'), api('/api/admin/riders')]);
+  if (m.status === 401) { localStorage.removeItem('tl_admin'); location.reload(); return; }
+  const by = m.json.orders_by_status || {};
+  $('sRiders').textContent = m.json.riders_online ?? '–';
+  $('sActive').textContent = ['PLACED','ACCEPTED','READY','PICKED_UP'].reduce((s, k) => s + (by[k] || 0), 0);
+  $('sDelivered').textContent = by.DELIVERED || 0;
+  $('sP50').textContent = m.json.assignment_latency_seconds?.p50 ?? '–';
+  $('sP95').textContent = m.json.assignment_latency_seconds?.p95 ?? '–';
+  $('sBatched').textContent = m.json.batched_offers ?? 0;
+  $('auditBadge').textContent = a.json.ok ? 'ALL HOLD' : 'VIOLATION'; $('auditBadge').className = 'badge ' + (a.json.ok ? 'ok' : 'bad');
+  $('audit').innerHTML = Object.entries(a.json.checks || {}).map(([k, v]) => `<div class="row"><span>${k.replaceAll('_', ' ')}</span><b>${v}</b></div>`).join('') + `<div class="muted" style="margin-top:6px">${a.json.totals?.orders ?? 0} orders · ${a.json.totals?.offers ?? 0} offers audited</div>`;
+  const seen = new Set();
+  for (const r of rs.json.riders || []) { load.set(r.id, (r.active_orders || 0) + (r.pending_offers || 0)); riderMarker(r.id, r.lat, r.lng); seen.add(r.id); }
+  for (const [id, mk] of riders) if (!seen.has(id)) { map.removeLayer(mk); riders.delete(id); }
+  const s = await api('/api/eval/simulate');
+  if (s.status === 200) { $('simBtn').disabled = s.json.running; $('simLog').textContent = (s.json.log || []).slice(-6).join('\n'); }
+}
+async function startOps() {
+  document.querySelectorAll('.ops').forEach((e) => (e.style.display = ''));
+  $('loginCard').style.display = 'none';
+  const os = await api('/api/admin/orders');
+  (os.json.orders || []).forEach(orderMarker);
+  const es = new EventSource('/api/admin/stream?token=' + encodeURIComponent(token));
+  es.addEventListener('rider', (e) => { const d = JSON.parse(e.data); riderMarker(d.rider_id, d.lat, d.lng); });
+  es.addEventListener('order', (e) => { const d = JSON.parse(e.data); orderMarker(d); feed(`order <b>${d.order_id.slice(0, 8)}</b> → ${d.status}`); });
+  es.addEventListener('offer', (e) => { const d = JSON.parse(e.data); load.set(d.rider_id, (load.get(d.rider_id) || 0) + 1); feed(`offer <b>${d.order_id.slice(0, 8)}</b> → rider ${d.rider_id.slice(0, 8)}${d.batched ? ' (batched)' : ''}`); });
+  es.addEventListener('assigned', (e) => { const d = JSON.parse(e.data); feed(`<b>assigned</b> ${d.order_id.slice(0, 8)} → rider ${d.rider_id.slice(0, 8)}`); });
+  es.addEventListener('rider_offline', (e) => { const d = JSON.parse(e.data); feed(`rider ${d.rider_id.slice(0, 8)} <b>offline</b> (60 s silent)`); });
+  refresh(); setInterval(refresh, 4000);
+}
+$('loginBtn').onclick = async () => {
+  const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: $('email').value, password: $('password').value }) }).then((r) => r.json());
+  if (r.token) { token = r.token; localStorage.setItem('tl_admin', token); startOps(); } else alert(r.error?.message || 'login failed');
+};
+$('simBtn').onclick = async () => { const r = await api('/api/eval/simulate', { method: 'POST', body: JSON.stringify({ riders: 40, orders: 60, duration_sec: 60 }) }); feed('simulator: ' + (r.json.started ? 'started' : r.json.error?.message)); };
+$('simStop').onclick = () => api('/api/eval/simulate', { method: 'DELETE' });
+
+// Customer tracking mode: /?order=<id>&token=<customer JWT>
+const qs = new URLSearchParams(location.search);
+if (qs.get('order')) {
+  $('loginCard').style.display = 'none'; $('track').style.display = '';
+  const ct = qs.get('token'), oid = qs.get('order');
+  let riderM, pickupM, dropM;
+  const show = (d) => {
+    const o = d.order || d; const eta = d.eta || o.eta; const r = d.rider || o.rider;
+    if (o.pickup && !pickupM) { pickupM = L.marker([o.pickup.lat, o.pickup.lng]).addTo(map).bindTooltip('restaurant'); dropM = L.marker([o.dropoff.lat, o.dropoff.lng]).addTo(map).bindTooltip('you'); map.fitBounds([[o.pickup.lat, o.pickup.lng], [o.dropoff.lat, o.dropoff.lng]], { padding: [60, 60] }); }
+    const loc = r?.location || (r?.lat ? r : null);
+    if (loc) { if (!riderM) riderM = L.circleMarker([loc.lat, loc.lng], { radius: 8, color: '#e23744', fillOpacity: 1 }).addTo(map); else riderM.setLatLng([loc.lat, loc.lng]); }
+    $('trackInfo').innerHTML = `<div class="row"><span>status</span><b>${d.status || o.status}</b></div>` + (eta ? `<div class="row"><span>ETA</span><b>${eta.eta_seconds != null ? Math.ceil(eta.eta_seconds / 60) + ' min' : '–'}</b></div><div class="row"><span>stage</span><b>${eta.stage}</b></div><div class="row"><span>late?</span><b>${eta.is_late ? 'yes' : 'no'}</b></div>` : '');
+  };
+  const es = new EventSource(`/api/orders/${oid}/track?token=${encodeURIComponent(ct)}`);
+  ['snapshot', 'status', 'assigned', 'location', 'eta'].forEach((ev) => es.addEventListener(ev, (e) => show(JSON.parse(e.data))));
+  $('ask').onclick = async () => { const r = await api('/api/support/ask', { method: 'POST', token: ct, body: JSON.stringify({ order_id: oid, question: $('q').value }) }); $('answer').textContent = r.json.answer || r.json.error?.message; };
+} else if (token) startOps();
+</script>
+</body>
+</html>

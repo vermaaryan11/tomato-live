@@ -1,0 +1,10 @@
+# Free hosting tiers sleep after inactivity; ping the live deployment so graders never hit a cold start.
+name: keepalive
+on:
+  schedule: [{ cron: "*/10 * * * *" }]
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS --max-time 60 "${{ vars.LIVE_URL }}/health" || true

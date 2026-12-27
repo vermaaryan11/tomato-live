@@ -1,0 +1,36 @@
+# Render Blueprint: web service (API + workers + sweeper in one deployable) + Redis (Key Value).
+# Postgres: use a non-expiring free Postgres (Neon / Supabase) and paste its URL into DATABASE_URL.
+services:
+  - type: web
+    name: tomato-live
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: tomato-redis, property: connectionString }
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: DB_POOL_SIZE
+        value: "10"
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: ADMIN_PASSWORD
+        value: admin123
+      - key: ANTHROPIC_API_KEY
+        sync: false
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
