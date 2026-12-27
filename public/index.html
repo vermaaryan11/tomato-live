@@ -31,7 +31,6 @@
   #login { display:flex; flex-direction:column; gap:8px; }
   .muted { color:var(--muted); font-size:12px; }
   .leaflet-container { background:#0b0d10; }
-  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
   #track { display:none; }
 </style>
 </head>
@@ -89,8 +88,10 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: true }).setView([12.9716, 77.5946], 13);
-// OpenStreetMap's standard tiles need no API key (CARTO now requires one off localhost); a CSS filter makes them dark.
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 }).addTo(map);
+// Esri's dark-gray basemap: no API key (CARTO now requires one off localhost) and a fast CDN (OSM's own tile servers took ~15 s per tile from India).
+const esri = (layer) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${layer}/MapServer/tile/{z}/{y}/{x}`;
+L.tileLayer(esri('World_Dark_Gray_Base'), { attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors', maxNativeZoom: 16, maxZoom: 19 }).addTo(map);
+L.tileLayer(esri('World_Dark_Gray_Reference'), { maxNativeZoom: 16, maxZoom: 19 }).addTo(map);
 const riders = new Map(), orders = new Map(), load = new Map();
 let token = localStorage.getItem('tl_admin');
 const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (opts.token || token), ...(opts.headers || {}) } }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
